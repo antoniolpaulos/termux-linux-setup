@@ -644,7 +644,36 @@ main() {
     init_state_dir
 
     show_banner
+
+    echo -e "  Device setup for ${WHITE}Qualcomm/Adreno${NC} GPU acceleration"
+    echo -e "  State: ${GRAY}${STATE_DIR}${NC}"
+    echo -e "  Log:   ${GRAY}${LOG_FILE}${NC}"
+    echo ""
+
+    if [[ "$FORCE_ALL" == true ]]; then
+        warn "Force mode: all modules will re-run"
+        echo ""
+    fi
+
+    if [[ "$DRY_RUN" == true ]]; then
+        warn "Dry run: no changes will be made"
+        echo ""
+    fi
+
     run_modules
+    local rc=$?
+
+    if [[ $rc -eq 0 ]]; then
+        echo -e "  ${GREEN}Setup complete!${NC}"
+        echo ""
+        echo -e "  Start your desktop:  ${WHITE}bash ~/start-linux.sh${NC}"
+        echo -e "  Stop your desktop:   ${WHITE}bash ~/stop-linux.sh${NC}"
+        echo ""
+        echo -e "  ${GRAY}Then open the Termux-X11 app on your device.${NC}"
+        echo ""
+    fi
+
+    return $rc
 }
 
 main "$@"
