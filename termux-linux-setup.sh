@@ -240,6 +240,330 @@ run_modules() {
     return 0
 }
 
+# =============================================================
+#  MODULE: system-update
+# =============================================================
+mod_system_update_check() {
+    # Always run — system updates should not be skipped
+    return 1
+}
+
+mod_system_update_install() {
+    log "[system-update] Updating package lists"
+    (DEBIAN_FRONTEND=noninteractive apt-get update -y >> "$LOG_FILE" 2>&1) &
+    spinner $! "Updating package lists..."
+    local rc1=$?
+
+    log "[system-update] Upgrading packages"
+    (DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+        -o Dpkg::Options::="--force-confold" >> "$LOG_FILE" 2>&1) &
+    spinner $! "Upgrading installed packages..."
+    local rc2=$?
+
+    return $((rc1 + rc2))
+}
+
+mod_system_update_verify() {
+    return 0
+}
+
+register_module "system-update" "Updating system packages"
+
+# =============================================================
+#  MODULE: repositories
+# =============================================================
+mod_repositories_check() {
+    dpkg -s x11-repo &>/dev/null && dpkg -s tur-repo &>/dev/null
+}
+
+mod_repositories_install() {
+    install_pkg "x11-repo" "X11 Repository"
+    install_pkg "tur-repo" "TUR Repository"
+}
+
+mod_repositories_verify() {
+    dpkg -s x11-repo &>/dev/null && dpkg -s tur-repo &>/dev/null
+}
+
+register_module "repositories" "Adding package repositories"
+
+# =============================================================
+#  MODULE: termux-x11
+# =============================================================
+mod_termux_x11_check() {
+    command -v termux-x11 &>/dev/null && command -v xrandr &>/dev/null
+}
+
+mod_termux_x11_install() {
+    install_pkg "termux-x11-nightly" "Termux-X11 Display Server"
+    install_pkg "xorg-xrandr" "XRandR (Display Settings)"
+}
+
+mod_termux_x11_verify() {
+    command -v termux-x11 &>/dev/null && command -v xrandr &>/dev/null
+}
+
+register_module "termux-x11" "Installing Termux-X11 display server"
+
+# =============================================================
+#  MODULE: xfce-desktop
+# =============================================================
+mod_xfce_desktop_check() {
+    command -v xfce4-session &>/dev/null
+}
+
+mod_xfce_desktop_install() {
+    install_pkg "xfce4" "XFCE4 Desktop"
+    install_pkg "xfce4-terminal" "XFCE4 Terminal"
+    install_pkg "xfce4-whiskermenu-plugin" "Whisker Menu"
+    install_pkg "plank-reloaded" "Plank Dock"
+    install_pkg "thunar" "Thunar File Manager"
+    install_pkg "mousepad" "Mousepad Editor"
+}
+
+mod_xfce_desktop_verify() {
+    command -v xfce4-session &>/dev/null && command -v thunar &>/dev/null
+}
+
+register_module "xfce-desktop" "Installing XFCE4 desktop environment"
+
+# =============================================================
+#  MODULE: gpu-drivers
+# =============================================================
+mod_gpu_drivers_check() {
+    dpkg -s mesa-zink &>/dev/null && dpkg -s mesa-vulkan-icd-freedreno &>/dev/null
+}
+
+mod_gpu_drivers_install() {
+    install_pkg "mesa-zink" "Mesa Zink (OpenGL over Vulkan)"
+    install_pkg "mesa-vulkan-icd-freedreno" "Turnip Adreno GPU Driver"
+    install_pkg "vulkan-loader-android" "Vulkan Loader"
+}
+
+mod_gpu_drivers_verify() {
+    dpkg -s mesa-zink &>/dev/null && dpkg -s vulkan-loader-android &>/dev/null
+}
+
+register_module "gpu-drivers" "Installing GPU drivers (Turnip/Zink)"
+
+# =============================================================
+#  MODULE: audio
+# =============================================================
+mod_audio_check() {
+    command -v pulseaudio &>/dev/null
+}
+
+mod_audio_install() {
+    install_pkg "pulseaudio" "PulseAudio Sound Server"
+}
+
+mod_audio_verify() {
+    command -v pulseaudio &>/dev/null
+}
+
+register_module "audio" "Installing PulseAudio audio support"
+
+# =============================================================
+#  MODULE: productivity
+# =============================================================
+mod_productivity_check() {
+    command -v firefox &>/dev/null && command -v vlc &>/dev/null
+}
+
+mod_productivity_install() {
+    install_pkg "firefox" "Firefox Browser"
+    install_pkg "vlc" "VLC Media Player"
+    install_pkg "git" "Git Version Control"
+    install_pkg "wget" "Wget Downloader"
+    install_pkg "curl" "cURL"
+}
+
+mod_productivity_verify() {
+    command -v firefox &>/dev/null && command -v git &>/dev/null
+}
+
+register_module "productivity" "Installing productivity apps"
+
+# =============================================================
+#  MODULE: dev-tools
+# =============================================================
+mod_dev_tools_check() {
+    command -v python3 &>/dev/null && command -v node &>/dev/null && command -v code-oss &>/dev/null
+}
+
+mod_dev_tools_install() {
+    install_pkg "python" "Python 3"
+    install_pkg "nodejs" "Node.js"
+    install_pkg "code-oss" "VS Code (code-oss)"
+}
+
+mod_dev_tools_verify() {
+    command -v python3 &>/dev/null && command -v node &>/dev/null
+}
+
+register_module "dev-tools" "Installing development tools"
+
+# =============================================================
+#  MODULE: wine
+# =============================================================
+mod_wine_check() {
+    command -v wine &>/dev/null
+}
+
+mod_wine_install() {
+    # Remove old wine to avoid conflicts
+    log "[wine] Removing old wine-stable if present"
+    (DEBIAN_FRONTEND=noninteractive apt-get remove -y wine-stable >> "$LOG_FILE" 2>&1) || true
+
+    install_pkg "hangover-wine" "Wine (Hangover)"
+    install_pkg "hangover-wowbox64" "Box64 Wrapper"
+
+    # Symlink wine binaries into PATH
+    local wine_bin="${PREFIX}/opt/hangover-wine/bin"
+    if [[ -x "${wine_bin}/wine" ]]; then
+        ln -sf "${wine_bin}/wine" "${PREFIX}/bin/wine"
+        ln -sf "${wine_bin}/winecfg" "${PREFIX}/bin/winecfg"
+        info "Wine symlinks created"
+    else
+        warn "Wine binary not found at ${wine_bin}/wine — skipping symlinks"
+    fi
+
+    # Font smoothing
+    log "[wine] Applying font smoothing registry fix"
+    wine reg add "HKEY_CURRENT_USER\\Control Panel\\Desktop" \
+        /v FontSmoothing /t REG_SZ /d 2 /f >> "$LOG_FILE" 2>&1 || true
+}
+
+mod_wine_verify() {
+    command -v wine &>/dev/null
+}
+
+register_module "wine" "Installing Wine/Hangover for Windows apps"
+
+# =============================================================
+#  MODULE: gpu-config
+# =============================================================
+mod_gpu_config_check() {
+    [[ -f "$HOME/.config/termux-gpu.sh" ]]
+}
+
+mod_gpu_config_install() {
+    mkdir -p "$HOME/.config"
+
+    cat > "$HOME/.config/termux-gpu.sh" << 'GPUEOF'
+# Termux Linux Setup — GPU Acceleration Config
+export MESA_NO_ERROR=1
+export MESA_GL_VERSION_OVERRIDE=4.6
+export MESA_GLES_VERSION_OVERRIDE=3.2
+export GALLIUM_DRIVER=zink
+export MESA_LOADER_DRIVER_OVERRIDE=zink
+export TU_DEBUG=noconform
+export MESA_VK_WSI_PRESENT_MODE=immediate
+export ZINK_DESCRIPTORS=lazy
+GPUEOF
+
+    info "GPU config written to ~/.config/termux-gpu.sh"
+
+    # Source from .bashrc if not already there
+    if ! grep -q "termux-gpu.sh" "$HOME/.bashrc" 2>/dev/null; then
+        echo 'source "$HOME/.config/termux-gpu.sh" 2>/dev/null' >> "$HOME/.bashrc"
+        info "Added GPU config to ~/.bashrc"
+    fi
+}
+
+mod_gpu_config_verify() {
+    [[ -f "$HOME/.config/termux-gpu.sh" ]] && grep -q "GALLIUM_DRIVER" "$HOME/.config/termux-gpu.sh"
+}
+
+register_module "gpu-config" "Writing GPU environment config"
+
+# =============================================================
+#  MODULE: launcher
+# =============================================================
+mod_launcher_check() {
+    [[ -x "$HOME/start-linux.sh" ]] && [[ -x "$HOME/stop-linux.sh" ]]
+}
+
+mod_launcher_install() {
+    # --- start-linux.sh ---
+    cat > "$HOME/start-linux.sh" << 'STARTEOF'
+#!/data/data/com.termux/files/usr/bin/bash
+echo ""
+echo "Starting Termux Linux Desktop..."
+echo ""
+
+# Load GPU config
+source "$HOME/.config/termux-gpu.sh" 2>/dev/null
+
+# Kill stale sessions
+echo "[*] Cleaning up old sessions..."
+pkill -9 -f "termux.x11" 2>/dev/null
+pkill -9 -f "xfce4-session" 2>/dev/null
+pkill -9 -f "dbus-daemon" 2>/dev/null
+
+# Audio setup
+unset PULSE_SERVER
+pulseaudio --kill 2>/dev/null
+sleep 0.5
+echo "[*] Starting audio server..."
+pulseaudio --start --exit-idle-time=-1
+sleep 1
+pactl load-module module-native-protocol-tcp \
+    auth-ip-acl=127.0.0.1 auth-anonymous=1 2>/dev/null
+export PULSE_SERVER=127.0.0.1
+
+# Start X11 server
+echo "[*] Starting X11 display server..."
+termux-x11 :0 -ac &
+sleep 3
+export DISPLAY=:0
+
+echo ""
+echo "--------------------------------------------"
+echo "  Open the Termux-X11 app to see desktop!"
+echo "  Audio is enabled."
+echo "--------------------------------------------"
+echo ""
+
+exec startxfce4
+STARTEOF
+    chmod +x "$HOME/start-linux.sh"
+    info "Created ~/start-linux.sh"
+
+    # --- stop-linux.sh ---
+    cat > "$HOME/stop-linux.sh" << 'STOPEOF'
+#!/data/data/com.termux/files/usr/bin/bash
+echo "Stopping Termux Linux Desktop..."
+pkill -9 -f "termux.x11" 2>/dev/null
+pkill -9 -f "pulseaudio" 2>/dev/null
+pkill -9 -f "xfce4-session" 2>/dev/null
+pkill -9 -f "startxfce4" 2>/dev/null
+pkill -9 -f "dbus-daemon" 2>/dev/null
+echo "Desktop stopped."
+STOPEOF
+    chmod +x "$HOME/stop-linux.sh"
+    info "Created ~/stop-linux.sh"
+
+    # --- plank autostart ---
+    mkdir -p "$HOME/.config/autostart"
+    cat > "$HOME/.config/autostart/plank.desktop" << 'PLANKEOF'
+[Desktop Entry]
+Type=Application
+Exec=plank
+Hidden=false
+NoDisplay=false
+X-GNOME-Autostart-enabled=true
+Name=Plank
+PLANKEOF
+    info "Plank dock set to autostart"
+}
+
+mod_launcher_verify() {
+    [[ -x "$HOME/start-linux.sh" ]] && [[ -x "$HOME/stop-linux.sh" ]]
+}
+
+register_module "launcher" "Creating start/stop desktop scripts"
+
 show_help() {
     cat << EOF
 Termux Linux Setup v${VERSION}
