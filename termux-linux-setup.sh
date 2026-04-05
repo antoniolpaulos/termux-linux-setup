@@ -124,6 +124,122 @@ update_progress() {
     echo ""
 }
 
+register_module() {
+    local name="$1"
+    local desc="$2"
+    MODULES+=("$name")
+    MODULES_DESC+=("$desc")
+}
+
+is_complete() {
+    grep -qx "$1" "$STATE_FILE" 2>/dev/null
+}
+
+mark_complete() {
+    echo "$1" >> "$STATE_FILE"
+    log "[COMPLETE] Module: $1"
+}
+
+should_skip() {
+    local name="$1"
+    for skip in "${SKIP_MODULES[@]+"${SKIP_MODULES[@]}"}"; do
+        [[ "$skip" == "$name" ]] && return 0
+    done
+    return 1
+}
+
+should_force() {
+    local name="$1"
+    [[ "$FORCE_ALL" == true ]] && return 0
+    for force in "${FORCE_MODULES[@]+"${FORCE_MODULES[@]}"}"; do
+        [[ "$force" == "$name" ]] && return 0
+    done
+    return 1
+}
+
+run_modules() {
+    TOTAL_MODULES=${#MODULES[@]}
+    CURRENT_MODULE=0
+    local passed=0
+    local failed=0
+    local skipped=0
+
+    for i in "${!MODULES[@]}"; do
+        local name="${MODULES[$i]}"
+        local desc="${MODULES_DESC[$i]}"
+
+        update_progress
+        echo -e "${CYAN}[Step ${CURRENT_MODULE}/${TOTAL_MODULES}]${NC} ${desc}"
+        echo ""
+
+        # Skip check
+        if should_skip "$name"; then
+            info "Skipped (--skip-module)"
+            skipped=$((skipped + 1))
+            continue
+        fi
+
+        # Dry run
+        if [[ "$DRY_RUN" == true ]]; then
+            info "Would run: $name"
+            skipped=$((skipped + 1))
+            continue
+        fi
+
+        # Already complete? (unless forced)
+        if ! should_force "$name" && is_complete "$name"; then
+            # Double-check with the module's own check function
+            if "mod_${name//-/_}_check" 2>/dev/null; then
+                info "Already complete — skipping"
+                skipped=$((skipped + 1))
+                continue
+            else
+                warn "State says complete but check failed — re-running"
+            fi
+        fi
+
+        # Run check (skip if already installed and not forced)
+        if ! should_force "$name" && "mod_${name//-/_}_check" 2>/dev/null; then
+            info "Already installed — marking complete"
+            mark_complete "$name"
+            skipped=$((skipped + 1))
+            continue
+        fi
+
+        # Run install
+        log "[RUN] Module: $name"
+        if "mod_${name//-/_}_install"; then
+            # Run verify
+            if "mod_${name//-/_}_verify"; then
+                mark_complete "$name"
+                info "Done"
+                passed=$((passed + 1))
+            else
+                fail "Installed but verification failed"
+                show_log_tail
+                failed=$((failed + 1))
+            fi
+        else
+            fail "Installation failed"
+            show_log_tail
+            failed=$((failed + 1))
+        fi
+    done
+
+    # Summary
+    echo ""
+    echo -e "${WHITE}============================================================${NC}"
+    echo -e "  ${GREEN}Passed: ${passed}${NC}  ${RED}Failed: ${failed}${NC}  ${GRAY}Skipped: ${skipped}${NC}"
+    echo -e "${WHITE}============================================================${NC}"
+    echo ""
+
+    if [[ $failed -gt 0 ]]; then
+        warn "Some modules failed. Re-run to retry, or check: $LOG_FILE"
+        return 1
+    fi
+    return 0
+}
+
 show_help() {
     cat << EOF
 Termux Linux Setup v${VERSION}
@@ -189,17 +305,22 @@ parse_args() {
     done
 }
 
+show_banner() {
+    echo ""
+    echo -e "${CYAN}    ┌──────────────────────────────────────────┐${NC}"
+    echo -e "${CYAN}    │                                          │${NC}"
+    echo -e "${CYAN}    │        Termux Linux Setup v${VERSION}         │${NC}"
+    echo -e "${CYAN}    │                                          │${NC}"
+    echo -e "${CYAN}    └──────────────────────────────────────────┘${NC}"
+    echo ""
+}
+
 main() {
     parse_args "$@"
     init_state_dir
-    log "Test log entry"
-    info "Info message"
-    warn "Warning message"
-    fail "Failure message"
-    TOTAL_MODULES=5
-    update_progress
-    update_progress
-    echo "Log written to: $LOG_FILE"
+
+    show_banner
+    run_modules
 }
 
 main "$@"
