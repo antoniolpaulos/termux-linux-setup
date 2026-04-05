@@ -35,6 +35,95 @@ FORCE_MODULES=()
 SKIP_MODULES=()
 DRY_RUN=false
 
+init_state_dir() {
+    mkdir -p "$STATE_DIR"
+    touch "$STATE_FILE"
+    echo "" >> "$LOG_FILE"
+    log "=========================================="
+    log "Setup started — $(date)"
+    log "=========================================="
+}
+
+log() {
+    echo "[$(date '+%H:%M:%S')] $1" >> "$LOG_FILE"
+}
+
+info() {
+    echo -e "  ${GREEN}[+]${NC} $1"
+    log "[INFO] $1"
+}
+
+warn() {
+    echo -e "  ${YELLOW}[!]${NC} $1"
+    log "[WARN] $1"
+}
+
+fail() {
+    echo -e "  ${RED}[-]${NC} $1"
+    log "[FAIL] $1"
+}
+
+show_log_tail() {
+    echo -e "  ${GRAY}--- Last 10 lines of log ---${NC}"
+    tail -10 "$LOG_FILE" | while IFS= read -r line; do
+        echo -e "  ${GRAY}${line}${NC}"
+    done
+    echo -e "  ${GRAY}Full log: ${LOG_FILE}${NC}"
+}
+
+spinner() {
+    local pid=$1
+    local message=$2
+    local spin='-\|/'
+    local i=0
+
+    while kill -0 "$pid" 2>/dev/null; do
+        i=$(( (i + 1) % 4 ))
+        printf "\r  ${CYAN}[${spin:$i:1}]${NC} %s  " "$message"
+        sleep 0.1
+    done
+
+    wait "$pid"
+    local exit_code=$?
+
+    if [[ $exit_code -eq 0 ]]; then
+        printf "\r  ${GREEN}[+]${NC} %s\n" "$message"
+    else
+        printf "\r  ${RED}[-]${NC} %s ${RED}FAILED${NC}\n" "$message"
+    fi
+
+    return $exit_code
+}
+
+install_pkg() {
+    local pkg="$1"
+    local name="${2:-$pkg}"
+
+    log "[INSTALL] $pkg"
+    (DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        -o Dpkg::Options::="--force-confold" "$pkg" >> "$LOG_FILE" 2>&1) &
+    spinner $! "Installing ${name}..."
+}
+
+update_progress() {
+    CURRENT_MODULE=$((CURRENT_MODULE + 1))
+    local percent=$((CURRENT_MODULE * 100 / TOTAL_MODULES))
+    local filled=$((percent / 5))
+    local empty=$((20 - filled))
+
+    local bar="${GREEN}"
+    for ((i = 0; i < filled; i++)); do bar+="*"; done
+    bar+="${GRAY}"
+    for ((i = 0; i < empty; i++)); do bar+="."; done
+    bar+="${NC}"
+
+    echo ""
+    echo -e "${WHITE}------------------------------------------------------------${NC}"
+    echo -e "  PROGRESS: Step ${CURRENT_MODULE}/${TOTAL_MODULES}  ${bar}  ${WHITE}${percent}%${NC}"
+    echo -e "${WHITE}------------------------------------------------------------${NC}"
+    echo ""
+}
+
 show_help() {
     cat << EOF
 Termux Linux Setup v${VERSION}
@@ -102,11 +191,15 @@ parse_args() {
 
 main() {
     parse_args "$@"
-    echo "Termux Linux Setup v${VERSION}"
-    echo "Force all: $FORCE_ALL"
-    echo "Dry run: $DRY_RUN"
-    echo "Force modules: ${FORCE_MODULES[*]:-none}"
-    echo "Skip modules: ${SKIP_MODULES[*]:-none}"
+    init_state_dir
+    log "Test log entry"
+    info "Info message"
+    warn "Warning message"
+    fail "Failure message"
+    TOTAL_MODULES=5
+    update_progress
+    update_progress
+    echo "Log written to: $LOG_FILE"
 }
 
 main "$@"
