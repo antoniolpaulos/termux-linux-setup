@@ -660,8 +660,8 @@ main() {
         echo ""
     fi
 
-    run_modules
-    local rc=$?
+    local rc=0
+    run_modules || rc=$?
 
     if [[ $rc -eq 0 ]]; then
         echo -e "  ${GREEN}Setup complete!${NC}"
